@@ -1,0 +1,630 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Letterbomb Ladder — a one-letter word game</title>
+<meta name="description" content="Turn one word into another, one letter at a time — but the letter you just changed fuses shut for the next move.">
+<style>
+  :root{
+    --bg:#14101f; --panel:#1f1930; --panel2:#2a2142; --ink:#f4f0ff; --muted:#b9aedd;
+    --accent:#ffb340; --good:#3ddc97; --bad:#ff6b81; --tile:#332a52; --tile-edge:#55478a;
+    --fused:#4a2438; --focus:#7ee0ff;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    background:radial-gradient(1100px 600px at 50% -10%, #33245e 0%, var(--bg) 60%);
+    color:var(--ink);
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    min-height:100vh; display:flex; justify-content:center; padding:18px 12px 40px;
+  }
+  main{width:min(640px,100%)}
+  h1{font-size:clamp(28px,6vw,42px);margin:6px 0 2px;letter-spacing:.5px;text-align:center}
+  h1 .bomb{color:var(--accent)}
+  .tagline{text-align:center;color:var(--muted);margin:0 0 16px;font-size:15px}
+  .card{background:var(--panel);border:1px solid var(--tile-edge);border-radius:18px;padding:18px;box-shadow:0 18px 40px rgba(0,0,0,.45)}
+  .hud{display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;margin-bottom:14px}
+  .stat{background:var(--panel2);border-radius:12px;padding:8px 12px;min-width:86px;text-align:center;flex:1}
+  .stat b{display:block;font-size:20px;line-height:1.1}
+  .stat span{font-size:11px;text-transform:uppercase;letter-spacing:.12em;color:var(--muted)}
+  .stat.timer-low b{color:var(--bad)}
+  .goal{text-align:center;margin:4px 0 14px;font-size:16px;color:var(--muted)}
+  .goal strong{color:var(--ink);text-transform:uppercase;letter-spacing:.18em}
+  .tiles{display:flex;gap:10px;justify-content:center;margin:8px 0 6px}
+  .tile{
+    width:clamp(58px,16vw,82px);height:clamp(58px,16vw,82px);
+    font-size:clamp(30px,8vw,42px);font-weight:800;text-transform:uppercase;
+    background:var(--tile);color:var(--ink);border:3px solid var(--tile-edge);border-radius:16px;
+    cursor:pointer;position:relative;padding:0;transition:transform .12s,border-color .12s,background .12s;
+  }
+  .tile:hover{border-color:var(--accent)}
+  .tile.selected{border-color:var(--accent);transform:translateY(-4px);box-shadow:0 8px 0 rgba(0,0,0,.35)}
+  .tile.fused{background:repeating-linear-gradient(45deg,var(--fused) 0 10px,#3c1c2e 10px 20px);border-color:#8a3a5c;color:#ffb3c2;cursor:not-allowed}
+  .tile.fused::after{content:"fused";position:absolute;left:0;right:0;bottom:4px;font-size:10px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:#ff8fab}
+  .tile.pop{animation:pop .35s ease}
+  .tile.shake{animation:shake .35s ease}
+  @keyframes pop{0%{transform:scale(1)}40%{transform:scale(1.18) rotate(-2deg)}100%{transform:scale(1)}}
+  @keyframes shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
+  .distance{text-align:center;color:var(--muted);margin:8px 0 2px;min-height:22px}
+  .distance b{color:var(--good)}
+  .message{text-align:center;min-height:26px;font-size:16px;margin:6px 0 10px}
+  .message.good{color:var(--good)} .message.bad{color:var(--bad)}
+  .trail{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin:10px 0 4px;min-height:30px}
+  .chip{background:var(--panel2);border:1px solid var(--tile-edge);border-radius:999px;padding:3px 11px;text-transform:uppercase;letter-spacing:.14em;font-size:13px;font-weight:700}
+  .chip.now{border-color:var(--accent);color:var(--accent)}
+  .chip.goal-chip{border-color:var(--good);color:var(--good)}
+  form.entry{display:flex;gap:8px;justify-content:center;margin:12px 0 4px;flex-wrap:wrap}
+  form.entry input{
+    font-size:20px;font-weight:700;letter-spacing:.3em;text-transform:uppercase;text-align:center;
+    width:190px;padding:11px 8px;border-radius:12px;border:2px solid var(--tile-edge);
+    background:#171126;color:var(--ink);
+  }
+  button.action{
+    font-size:16px;font-weight:700;padding:11px 18px;border-radius:12px;border:2px solid var(--tile-edge);
+    background:var(--panel2);color:var(--ink);cursor:pointer;
+  }
+  button.action:hover{border-color:var(--accent)}
+  button.action.primary{background:var(--accent);border-color:var(--accent);color:#241703}
+  button:focus-visible,.tile:focus-visible,input:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+  .controls{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:12px}
+  .keyboard{margin-top:16px;display:grid;gap:6px}
+  .krow{display:flex;gap:6px;justify-content:center}
+  .key{
+    flex:1;max-width:56px;padding:12px 0;font-size:16px;font-weight:700;text-transform:uppercase;
+    background:var(--panel2);color:var(--ink);border:1px solid var(--tile-edge);border-radius:10px;cursor:pointer;
+  }
+  .key:hover{border-color:var(--accent);color:var(--accent)}
+  .key:active{transform:translateY(2px)}
+  details.rules{margin-top:16px;background:var(--panel);border:1px solid var(--tile-edge);border-radius:18px;padding:14px 18px}
+  details.rules summary{cursor:pointer;font-weight:700;font-size:16px}
+  details.rules li{margin:6px 0;color:var(--muted)}
+  details.rules b{color:var(--ink)}
+  .overlay{
+    position:fixed;inset:0;background:rgba(10,6,20,.82);display:none;align-items:center;justify-content:center;padding:16px;z-index:5;
+  }
+  .overlay.show{display:flex}
+  .overlay .box{background:var(--panel);border:1px solid var(--tile-edge);border-radius:20px;padding:26px;max-width:440px;width:100%;text-align:center}
+  .overlay h2{margin:0 0 8px;font-size:30px}
+  .overlay p{color:var(--muted);line-height:1.5}
+  .confetti{position:fixed;top:-12px;width:10px;height:16px;z-index:6;pointer-events:none;animation:fall linear forwards}
+  @keyframes fall{to{transform:translateY(110vh) rotate(720deg)}}
+  .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+  @media (min-width:980px){
+    main{width:min(1060px,100%);display:grid;grid-template-columns:minmax(0,640px) minmax(0,1fr);
+      column-gap:18px;align-items:start}
+    main>h1,main>.tagline{grid-column:1/-1}
+    details.rules{margin-top:0}
+    .tile{width:72px;height:72px}
+    .key{padding:9px 0}
+  }
+  @media (prefers-reduced-motion:reduce){
+    .tile.pop,.tile.shake,.confetti{animation:none}
+    .tile{transition:none}
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>Letter<span class="bomb">bomb</span> Ladder</h1>
+  <p class="tagline">Turn one word into another, one letter at a time.<br>
+  But the letter you just changed <b>fuses shut</b> for your next move.</p>
+
+  <section class="card" aria-label="Game">
+    <div class="hud" aria-label="Score board">
+      <div class="stat"><b id="score">0</b><span>Score</span></div>
+      <div class="stat"><b id="level">1</b><span>Round</span></div>
+      <div class="stat" id="timerStat"><b id="timer">60</b><span>Seconds</span></div>
+      <div class="stat"><b id="lives" aria-label="lives">♥♥♥</b><span>Lives</span></div>
+      <div class="stat"><b id="best">0</b><span>Best</span></div>
+    </div>
+
+    <p class="goal">Turn <strong id="startWord">····</strong> into <strong id="targetWord">····</strong>
+      <span id="parNote"></span></p>
+
+    <div class="tiles" id="tiles" role="group" aria-label="Current word. Choose a letter position to change."></div>
+    <p class="distance" id="distance"></p>
+    <p class="message" id="message" aria-live="polite"></p>
+    <div class="trail" id="trail" aria-label="Your path so far"></div>
+
+    <form class="entry" id="entryForm">
+      <label class="sr-only" for="wordInput">Type the whole next word</label>
+      <input id="wordInput" maxlength="4" autocomplete="off" autocapitalize="characters"
+             spellcheck="false" placeholder="WORD" aria-describedby="message">
+      <button class="action primary" type="submit">Mutate</button>
+    </form>
+    <p class="distance">…or tap a tile, then tap a letter below. Arrow keys move the tile.</p>
+
+    <div class="keyboard" id="keyboard" aria-label="Letter keyboard"></div>
+
+    <div class="controls">
+      <button class="action" id="hintBtn" type="button">Hint (−150)</button>
+      <button class="action" id="undoBtn" type="button">Undo (−50)</button>
+      <button class="action" id="skipBtn" type="button">Skip round</button>
+      <button class="action" id="soundBtn" type="button" aria-pressed="true">Sound: on</button>
+      <button class="action" id="restartBtn" type="button">Restart</button>
+    </div>
+  </section>
+
+  <details class="rules" open>
+    <summary>How to play</summary>
+    <ul>
+      <li><b>Goal:</b> morph the start word into the target word before the clock runs out.</li>
+      <li><b>One letter per move:</b> each step must be a real word from the game's built-in
+          word list and differ from the current word in exactly one position.
+          Example: COLD → CORD → WORD → WARD → WARM.</li>
+      <li><b>The fuse:</b> the position you just changed is fused for the next move —
+          you cannot change it again straight away, so no undoing your own step and no
+          hammering one slot. Zigzag instead.</li>
+      <li><b>Scoring:</b> 100 points per move, +50 when you step closer to the target,
+          streak bonuses for consecutive closer steps, time bonus and a par bonus when you finish.</li>
+      <li><b>Rounds:</b> each round the shortest path gets longer and the clock gets shorter.
+          Run out of time and you lose a life. Three lives per game.</li>
+      <li><b>Controls:</b> tap/click a tile then a letter, type the whole word and press Enter,
+          or use ← → to pick a tile and type a letter. Works offline; nothing is downloaded.</li>
+    </ul>
+  </details>
+</main>
+
+<div class="overlay" id="overlay" role="dialog" aria-modal="true" aria-labelledby="overlayTitle">
+  <div class="box">
+    <h2 id="overlayTitle"></h2>
+    <p id="overlayText"></p>
+    <button class="action primary" id="overlayBtn" type="button">Continue</button>
+  </div>
+</div>
+
+<script>
+"use strict";
+/*CORE-START*/
+/* Built-in word list, hand-curated for this game (common English four-letter
+   words). No external dictionary is used or downloaded. */
+const WORDS = ("aunt axes axis back bake bald ball band bank bare bark barn base bath bats bear beat bell belt bend bent best bets bite blow blue blur boat bold bolt bone book boot bore born boss both bowl bulk bull burn bush busy byte cage cake calf call calm came camp cane cape card care carp cart case cash cast cave cell cent chat chin chip chop city clam clan clap claw clay clip club clue coal coat code coil coin cold colt comb come cone cook cool cope copy cord core corn cost cozy crab crew crop crow cube cure curl cute dale dame damp dare dark darn dart dash data date dawn days dead deaf deal dean dear deck deed deep deer desk dial dice died diet dime dine ding dirt dish disk dive dock does doll dome done door dose dots dove down drag draw drip drop dual duck dude dull dune dusk dust earn ears ease east easy edit else emit even ever exit face fact fade fail fair fake fall fame fang farm fast fate fear feat feed feel feet fell felt fest file fill film find fine fire firm fish fist fits five flag flat flaw flee flew flex flip flow foam foil fold folk fond font food fool foot ford fork form fort foul four free frog from fuel full fund funk fuse gain gait game gape gaps gate gave gaze gear gift give glow glue goat goes gold golf gone good gore grab gram gray grid grim grin grip grit grow grub gust hail hair half hall halt hand hang hard harm harp hash hate hats have haze head heal heap hear heat heel held hell helm help herb herd here hero hide high hike hill hint hips hire hiss hits hive hold hole holy home hone hood hoof hook hope horn hose host hour howl hull hunt hurt hush icon idle info into iron isle item jack jade jars join joke jolt jump junk just keen keep kick kids kind king kiss kite knee knew knit knot know lace lack lady laid lake lamb lame lamp land lane laps lark lash last late lawn laws lazy lead leaf lean leap left legs lend lens lent less lick life lift like limb lime line link lips list live load loaf loan lock loft logs lone long look loom loop lord lore lose loss lost loud love luck lump lung lure lush made maid mail main make male mall malt mane many maps mare mark mask mass mast mate math maze meal mean meat meek meet melt mend menu mere mesh mess mice mild milk mill mime mind mine mint mire miss mist mite mitt moan mock mode mold mole molt monk mood moon moor more moss most moth move much mule muse mush must mute myth nail name naps navy near neat neck need nest nets news next nice nick nine node none noon norm nose note noun null nuts oats oils omen omit ones onto open oral oval oven over owed owes owls owns pace pack pact page paid pail pain pair pale palm pane pant park part pass past path pats pave pawn pays peak pear peas peck peel peer pegs pens perk pest pets pick pies pigs pile pill pine ping pink pins pipe pits pity plan play plot plug plum plus poem poet poke pole poll pond pony pool poor pore pork port pose post pots pour pout pray prey prim prod prop pull pulp pump pure push puts quiz quit race rack rage raid rail rain rake ramp rang rank rant rare rash rate rats rave rays read real reap rear reed reef reel rein rent rest rice rich ride rife rift ring ripe rise risk road roam roar robe rock rode role roll roof rook room root rope rose rosy rote rows rude rugs ruin rule rump runs ruse rush rust sack safe saga sage said sail sake sale salt same sand sane sang sank sash save scan scar seal seam seat seed seek seem seen seep self sell send sent sets sewn shed shin ship shoe shop shot show shut sick side sift sigh sign silk sill sing sink sire site sits size skew skid skin skip slab slam slap sled slim slip slot slow slug snag snap snow soak soap soar sock soda sofa soft soil sold sole solo some song soon sore sort soul soup sour span spar spin spit spot spur stab stag star stay stem step stew stir stop stub stud stun such suit sunk sure surf swap swim tack tact tail take tale talk tall tame tank tape taps tare tart task teak team tear teas teem teen tell tend tent term test text than that thaw them then they thin this thud thus tick tide tidy tied tier ties tile till tilt time tine ting tiny tint tire toad toil told toll tomb tone tons took tool toot tops tore torn toss tour town toys trap tray tree trek trim trio trip trot true tube tuck tune turf turn tusk twin twig type unit used user uses vain vale vamp vane vast vein vent verb very vest vial vice vine volt vote vows wade wage wail wait wake walk wall wand want ward ware warm warn warp wars wash wasp wave wavy ways weak wear weed week weep weld well went were west what when whip whir wide wife wild will wilt wind wine wing wink wins wipe wire wise wish wisp with wolf womb wood wool word wore work worm worn wrap wren yank yard yarn year yell yoke yolk your zeal zero zest zone zoom").split(" ");
+const WORD_SET = new Set(WORDS);
+
+/* Adjacency by wildcard buckets: words sharing all but one position. */
+const NEIGHBORS = new Map(WORDS.map(w => [w, []]));
+(function buildGraph(){
+  const buckets = new Map();
+  for (const w of WORDS){
+    for (let i = 0; i < 4; i++){
+      const key = w.slice(0, i) + "*" + w.slice(i + 1);
+      if (!buckets.has(key)) buckets.set(key, []);
+      buckets.get(key).push(w);
+    }
+  }
+  for (const group of buckets.values()){
+    for (const a of group) for (const b of group){
+      if (a !== b && !NEIGHBORS.get(a).includes(b)) NEIGHBORS.get(a).push(b);
+    }
+  }
+})();
+
+function diffPositions(a, b){
+  const out = [];
+  for (let i = 0; i < 4; i++) if (a[i] !== b[i]) out.push(i);
+  return out;
+}
+
+/* A move is legal when the next word is in the list, differs in exactly one
+   position, and that position is not the fused one (fused = -1 for none). */
+function checkMove(current, next, fused){
+  next = String(next || "").toLowerCase();
+  if (!/^[a-z]{4}$/.test(next)) return { ok:false, reason:"Enter a four-letter word." };
+  if (next === current) return { ok:false, reason:"That is the same word — change one letter." };
+  if (!WORD_SET.has(next)) return { ok:false, reason:"“" + next.toUpperCase() + "” is not in the word list." };
+  const diff = diffPositions(current, next);
+  if (diff.length !== 1) return { ok:false, reason:"Change exactly one letter (you changed " + diff.length + ")." };
+  if (diff[0] === fused) return { ok:false, reason:"That letter is fused — change a different position." };
+  return { ok:true, pos:diff[0] };
+}
+
+/* Shortest path honouring the fuse rule. State = (word, fused position),
+   because the legal next moves depend on which position is fused. */
+function shortestPath(start, target, fused){
+  if (start === target) return [start];
+  const key = (w, f) => w + "|" + f;
+  const prev = new Map([[key(start, fused), null]]);
+  const queue = [[start, fused]];
+  for (let head = 0; head < queue.length; head++){
+    const [word, f] = queue[head];
+    for (const nb of NEIGHBORS.get(word) || []){
+      const pos = diffPositions(word, nb)[0];
+      if (pos === f) continue;
+      const k = key(nb, pos);
+      if (prev.has(k)) continue;
+      prev.set(k, key(word, f));
+      if (nb === target){
+        const path = [];
+        let cur = k;
+        while (cur){ path.unshift(cur.slice(0, 4)); cur = prev.get(cur); }
+        return path;
+      }
+      queue.push([nb, pos]);
+    }
+  }
+  return null;
+}
+function distanceTo(start, target, fused){
+  const p = shortestPath(start, target, fused);
+  return p ? p.length - 1 : Infinity;
+}
+
+/* Pick a round whose shortest (fuse-aware) path is exactly `par` steps. */
+function makeRound(par, rand){
+  rand = rand || Math.random;
+  for (let attempt = 0; attempt < 400; attempt++){
+    const start = WORDS[Math.floor(rand() * WORDS.length)];
+    /* BFS distances from start with no fused position. */
+    const dist = new Map([[start + "|-1", 0]]);
+    const wordDist = new Map([[start, 0]]);
+    const queue = [[start, -1]];
+    for (let head = 0; head < queue.length; head++){
+      const [word, f] = queue[head];
+      const d = dist.get(word + "|" + f);
+      for (const nb of NEIGHBORS.get(word) || []){
+        const pos = diffPositions(word, nb)[0];
+        if (pos === f) continue;
+        const k = nb + "|" + pos;
+        if (dist.has(k)) continue;
+        dist.set(k, d + 1);
+        if (!wordDist.has(nb)) wordDist.set(nb, d + 1);
+        queue.push([nb, pos]);
+      }
+    }
+    const targets = [...wordDist.entries()].filter(([, d]) => d === par).map(([w]) => w);
+    if (targets.length){
+      const target = targets[Math.floor(rand() * targets.length)];
+      return { start, target, par };
+    }
+  }
+  return { start:"cold", target:"warm", par:distanceTo("cold", "warm", -1) };
+}
+
+function scoreForMove(closer, streak){
+  return 100 + (closer ? 50 + Math.min(streak, 5) * 20 : 0);
+}
+function finishBonus(moves, par, secondsLeft){
+  let bonus = Math.max(0, secondsLeft) * 10;
+  if (moves <= par) bonus += 500;
+  else if (moves === par + 1) bonus += 250;
+  return bonus;
+}
+/*CORE-END*/
+
+/* ---------------- UI ---------------- */
+const $ = id => document.getElementById(id);
+const els = {
+  score:$("score"), level:$("level"), timer:$("timer"), timerStat:$("timerStat"),
+  lives:$("lives"), best:$("best"), startWord:$("startWord"), targetWord:$("targetWord"),
+  parNote:$("parNote"), tiles:$("tiles"), distance:$("distance"), message:$("message"),
+  trail:$("trail"), form:$("entryForm"), input:$("wordInput"), keyboard:$("keyboard"),
+  overlay:$("overlay"), overlayTitle:$("overlayTitle"), overlayText:$("overlayText"),
+  overlayBtn:$("overlayBtn"), soundBtn:$("soundBtn")
+};
+
+let state = null;
+let timerId = null;
+let soundOn = true;
+let audioCtx = null;
+
+function loadBest(){
+  try { return Number(localStorage.getItem("letterbomb-best") || 0) || 0; }
+  catch (e) { return 0; }
+}
+function saveBest(v){
+  try { localStorage.setItem("letterbomb-best", String(v)); } catch (e) {}
+}
+
+function beep(freq, dur, type){
+  if (!soundOn) return;
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    o.type = type || "sine"; o.frequency.value = freq;
+    g.gain.setValueAtTime(0.12, audioCtx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + (dur || 0.15));
+    o.connect(g).connect(audioCtx.destination);
+    o.start(); o.stop(audioCtx.currentTime + (dur || 0.15));
+  } catch (e) {}
+}
+
+function newGame(){
+  state = { score:0, level:1, lives:3, best:loadBest(), over:false };
+  startRound();
+}
+function parForLevel(level){ return Math.min(3 + Math.floor((level - 1) / 1), 7); }
+function timeForLevel(level){ return Math.max(35, 65 - level * 5); }
+
+function startRound(){
+  const par = parForLevel(state.level);
+  const round = makeRound(par);
+  state.round = {
+    start:round.start, target:round.target, par:round.par,
+    current:round.start, fused:-1, selected:0, moves:0, streak:0,
+    path:[round.start], history:[], seconds:timeForLevel(state.level), done:false,
+    endsAt:Date.now() + timeForLevel(state.level) * 1000
+  };
+  els.overlay.classList.remove("show");
+  setMessage("Change one letter. The changed slot fuses for the next move.", "");
+  render();
+  startTimer();
+  els.input.value = "";
+}
+function remainingSeconds(){
+  return Math.max(0, Math.ceil((state.round.endsAt - Date.now()) / 1000));
+}
+function startTimer(){
+  stopTimer();
+  timerId = setInterval(() => {
+    if (!state || state.over || state.round.done) return;
+    const left = remainingSeconds();
+    if (left !== state.round.seconds && left <= 5 && left > 0) beep(880, 0.08, "square");
+    state.round.seconds = left;
+    if (left <= 0){ render(); timeUp(); return; }
+    renderHud();
+  }, 250);
+}
+function stopTimer(){ if (timerId) clearInterval(timerId); timerId = null; }
+
+function setMessage(text, kind){
+  els.message.textContent = text;
+  els.message.className = "message" + (kind ? " " + kind : "");
+}
+function renderHud(){
+  els.score.textContent = state.score;
+  els.level.textContent = state.level;
+  els.timer.textContent = state.round.seconds;
+  els.timerStat.classList.toggle("timer-low", state.round.seconds <= 10);
+  els.lives.textContent = "♥".repeat(Math.max(0, state.lives)) || "—";
+  els.best.textContent = Math.max(state.best, state.score);
+}
+function render(changedPos){
+  const r = state.round;
+  renderHud();
+  els.startWord.textContent = r.start;
+  els.targetWord.textContent = r.target;
+  els.parNote.textContent = "(par " + r.par + " moves)";
+  els.tiles.innerHTML = "";
+  [...r.current].forEach((ch, i) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "tile" + (i === r.selected ? " selected" : "") + (i === r.fused ? " fused" : "");
+    b.textContent = ch;
+    b.setAttribute("aria-label",
+      "Position " + (i + 1) + ", letter " + ch.toUpperCase() +
+      (i === r.fused ? ", fused, cannot change this move" : ", select to change"));
+    b.setAttribute("aria-pressed", i === r.selected ? "true" : "false");
+    if (i === changedPos) b.classList.add("pop");
+    b.addEventListener("click", () => selectTile(i, true));
+    els.tiles.appendChild(b);
+  });
+  const d = distanceTo(r.current, r.target, r.fused);
+  els.distance.innerHTML = r.current === r.target
+    ? "<b>Target reached!</b>"
+    : Number.isFinite(d)
+      ? "Best possible from here: <b>" + d + (d === 1 ? " move" : " moves") + "</b> · you have made " + r.moves
+      : "<b>No route from here</b> — Undo or Skip round.";
+  els.trail.innerHTML = "";
+  r.path.forEach((w, i) => {
+    const s = document.createElement("span");
+    s.className = "chip" + (i === r.path.length - 1 ? " now" : "");
+    s.textContent = w;
+    els.trail.appendChild(s);
+  });
+  const g = document.createElement("span");
+  g.className = "chip goal-chip"; g.textContent = "→ " + r.target;
+  els.trail.appendChild(g);
+}
+function selectTile(i, announce){
+  const r = state.round;
+  if (r.done) return;
+  if (i === r.fused){
+    const tile = els.tiles.children[i];
+    if (tile){ tile.classList.remove("shake"); void tile.offsetWidth; tile.classList.add("shake"); }
+    setMessage("Position " + (i + 1) + " is fused this move — pick another tile.", "bad");
+    beep(160, 0.15, "sawtooth");
+    return;
+  }
+  r.selected = i;
+  render();
+  if (announce) setMessage("Position " + (i + 1) + " selected. Tap a letter to mutate it.", "");
+}
+function attempt(nextWord){
+  const r = state.round;
+  if (!r || r.done || state.over) return;
+  const before = distanceTo(r.current, r.target, r.fused);
+  const check = checkMove(r.current, nextWord, r.fused);
+  if (!check.ok){
+    setMessage(check.reason, "bad");
+    beep(160, 0.15, "sawtooth");
+    els.tiles.classList.remove("shake"); void els.tiles.offsetWidth;
+    [...els.tiles.children].forEach(t => t.classList.add("shake"));
+    return;
+  }
+  r.history.push({ current:r.current, fused:r.fused, moves:r.moves, streak:r.streak, score:state.score });
+  r.current = String(nextWord).toLowerCase();
+  r.fused = check.pos;
+  r.moves++;
+  r.path.push(r.current);
+  const after = distanceTo(r.current, r.target, r.fused);
+  const closer = after < before;
+  r.streak = closer ? r.streak + 1 : 0;
+  const gained = scoreForMove(closer, r.streak);
+  state.score += gained;
+  /* Auto-advance selection to the next unfused tile. */
+  r.selected = [0,1,2,3].find(i => i !== r.fused && r.current[i] !== r.target[i]);
+  if (r.selected === undefined) r.selected = [0,1,2,3].find(i => i !== r.fused);
+  els.input.value = "";
+  if (r.current === r.target){ r.seconds = remainingSeconds(); roundWon(); return; }
+  setMessage("+" + gained + (closer ? " — closer!" : " — that wanders, but it is legal."), closer ? "good" : "");
+  beep(closer ? 660 : 440, 0.12);
+  render(check.pos);
+}
+function roundWon(){
+  const r = state.round;
+  r.done = true;
+  const bonus = finishBonus(r.moves, r.par, r.seconds);
+  state.score += bonus;
+  if (state.score > state.best){ state.best = state.score; saveBest(state.best); }
+  render(r.fused);
+  setMessage("Solved in " + r.moves + " moves (par " + r.par + ")! Bonus +" + bonus + ".", "good");
+  beep(523, 0.15); setTimeout(() => beep(659, 0.15), 120); setTimeout(() => beep(784, 0.25), 240);
+  confetti();
+  showOverlay("💣 Defused!",
+    r.start.toUpperCase() + " → " + r.target.toUpperCase() + " in " + r.moves +
+    " moves (par " + r.par + "), " + r.seconds + "s to spare. Bonus +" + bonus +
+    ". Score " + state.score + ". Next round: a longer ladder, a shorter fuse.",
+    "Next round", () => { state.level++; startRound(); });
+}
+function timeUp(){
+  const r = state.round;
+  r.done = true;
+  state.lives--;
+  beep(220, 0.4, "sawtooth");
+  render();
+  const path = shortestPath(r.start, r.target, -1);
+  const reveal = path ? " One shortest path: " + path.join(" → ").toUpperCase() + "." : "";
+  if (state.lives <= 0){
+    state.over = true;
+    if (state.score > state.best){ state.best = state.score; saveBest(state.best); }
+    showOverlay("💥 Boom. Game over",
+      "The fuse ran out on " + r.start.toUpperCase() + " → " + r.target.toUpperCase() + "." +
+      reveal + " Final score " + state.score + " (best " + state.best + ").",
+      "Play again", newGame);
+  } else {
+    showOverlay("💥 Boom!",
+      "Time up on " + r.start.toUpperCase() + " → " + r.target.toUpperCase() + "." + reveal +
+      " Lives left: " + state.lives + ".",
+      "Next round", () => { state.level++; startRound(); });
+  }
+}
+let overlayAction = null;
+function showOverlay(title, text, btn, action){
+  els.overlayTitle.textContent = title;
+  els.overlayText.textContent = text;
+  els.overlayBtn.textContent = btn;
+  overlayAction = action;
+  els.overlay.classList.add("show");
+  els.overlayBtn.focus();
+}
+els.overlayBtn.addEventListener("click", () => {
+  els.overlay.classList.remove("show");
+  if (overlayAction) overlayAction();
+  els.input.focus();
+});
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape" && els.overlay.classList.contains("show")) els.overlayBtn.click();
+});
+function confetti(){
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const colors = ["#ffb340", "#3ddc97", "#ff6b81", "#7ee0ff", "#b9aedd"];
+  for (let i = 0; i < 60; i++){
+    const d = document.createElement("div");
+    d.className = "confetti";
+    d.style.left = Math.random() * 100 + "vw";
+    d.style.background = colors[i % colors.length];
+    d.style.animationDuration = (1.6 + Math.random() * 1.6) + "s";
+    document.body.appendChild(d);
+    setTimeout(() => d.remove(), 3400);
+  }
+}
+
+/* Keyboard (on-screen) */
+(function buildKeyboard(){
+  ["qwertyuiop", "asdfghjkl", "zxcvbnm"].forEach(row => {
+    const div = document.createElement("div");
+    div.className = "krow";
+    [...row].forEach(ch => {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "key"; b.textContent = ch;
+      b.setAttribute("aria-label", "Put letter " + ch.toUpperCase() + " in the selected position");
+      b.addEventListener("click", () => mutateSelected(ch));
+      div.appendChild(b);
+    });
+    els.keyboard.appendChild(div);
+  });
+})();
+function mutateSelected(ch){
+  const r = state.round;
+  if (!r || r.done) return;
+  const next = r.current.slice(0, r.selected) + ch + r.current.slice(r.selected + 1);
+  attempt(next);
+}
+els.form.addEventListener("submit", e => {
+  e.preventDefault();
+  attempt(els.input.value.trim());
+});
+document.addEventListener("keydown", e => {
+  if (els.overlay.classList.contains("show")) return;
+  const typing = document.activeElement === els.input;
+  if (e.key === "ArrowLeft" || e.key === "ArrowRight"){
+    if (typing) return;
+    e.preventDefault();
+    const r = state.round;
+    let i = r.selected;
+    do { i = (i + (e.key === "ArrowRight" ? 1 : 3)) % 4; } while (i === r.fused);
+    selectTile(i, false);
+  } else if (!typing && /^[a-zA-Z]$/.test(e.key)){
+    mutateSelected(e.key.toLowerCase());
+  }
+});
+$("hintBtn").addEventListener("click", () => {
+  const r = state.round;
+  if (!r || r.done) return;
+  const path = shortestPath(r.current, r.target, r.fused);
+  if (!path || path.length < 2){ setMessage("No hint available from here.", "bad"); return; }
+  state.score = Math.max(0, state.score - 150);
+  setMessage("Hint: try " + path[1].toUpperCase() + " next (−150).", "");
+  render();
+});
+$("undoBtn").addEventListener("click", () => {
+  const r = state.round;
+  if (!r || r.done || !r.history.length){ setMessage("Nothing to undo.", "bad"); return; }
+  const h = r.history.pop();
+  r.current = h.current; r.fused = h.fused; r.moves = h.moves; r.streak = h.streak;
+  r.path.pop();
+  state.score = Math.max(0, h.score - 50);
+  r.selected = [0,1,2,3].find(i => i !== r.fused);
+  setMessage("Undone (−50).", "");
+  render();
+});
+$("skipBtn").addEventListener("click", () => {
+  if (!state.round || state.round.done) return;
+  state.round.done = true;
+  const path = shortestPath(state.round.start, state.round.target, -1);
+  showOverlay("Skipped",
+    "One shortest path was " + (path ? path.join(" → ").toUpperCase() : "—") + ". No life lost.",
+    "Next round", () => { state.level++; startRound(); });
+});
+els.soundBtn.addEventListener("click", () => {
+  soundOn = !soundOn;
+  els.soundBtn.textContent = "Sound: " + (soundOn ? "on" : "off");
+  els.soundBtn.setAttribute("aria-pressed", String(soundOn));
+});
+$("restartBtn").addEventListener("click", newGame);
+
+newGame();
+(function applyShot(){
+  const shot = new URLSearchParams(location.search).get("shot");
+  if (!shot) return;
+  const r = state.round;
+  Object.assign(state, { score:0, level:1, lives:3, over:false });
+  Object.assign(r, { start:"cold", target:"warm", par:4, current:"cold", fused:-1,
+    selected:2, moves:0, streak:0, path:["cold"], history:[], seconds:60, done:false,
+    endsAt:Date.now() + 60000 });
+  if (shot === "play"){
+    attempt("cord"); attempt("word");
+    r.seconds = 47; r.endsAt = Date.now() + 47000;
+  } else if (shot === "win"){
+    Object.assign(r, { current:"ward", fused:1, moves:3, streak:3,
+      path:["cold", "cord", "word", "ward"], seconds:38, endsAt:Date.now() + 38000 });
+    state.score = 450;
+    attempt("warm");
+  }
+  stopTimer();
+  render(r.fused >= 0 ? r.fused : undefined);
+})();
+</script>
+</body>
+</html>
